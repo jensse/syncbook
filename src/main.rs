@@ -7,7 +7,7 @@
 //! first-run setup wizard that writes it.
 
 use anyhow::{anyhow, bail, Context, Result};
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::{self, Write as _};
@@ -19,13 +19,62 @@ use std::process::Command;
 /// per-page `<uuid>/<page-uuid>.rm` files live directly under here.
 const REMOTE_XOCHITL: &str = "/home/root/.local/share/remarkable/xochitl";
 
+/// Top-level help layout. Section bodies (`{usage}`, `{subcommands}`,
+/// `{options}`) are filled in by clap, so they stay in sync with the code;
+/// the prose sections around them are fixed text.
+const TOP_HELP_TEMPLATE: &str = "\
+{name} \u{2014} {about}
+
+Pull notebooks to your computer, render pages
+as PNG/SVG, and push modified pages back to
+your tablet.
+
+Transfers use SSH. No reMarkable cloud account
+or desktop application required.
+
+USAGE:
+    {usage}
+
+COMMANDS:
+{subcommands}
+
+OPTIONS:
+{options}
+
+GETTING STARTED:
+    syncbook pullrm --help
+    syncbook pushrm --help
+
+DOCUMENTATION:
+    https://github.com/jensse/syncbook
+
+EXAMPLES:
+    syncbook pullrm \"My Notebook\"
+    syncbook pushrm \"My Notebook\" <PAGE-ID> page.rm
+";
+
 /// Top-level CLI arguments, parsed by `clap`'s derive macro.
 #[derive(Parser)]
-#[command(name = "syncbook", version, about = "Pull and push reMarkable notebooks over SSH")]
+#[command(
+    name = "syncbook",
+    version,
+    about = "Work with reMarkable notebooks from your terminal.",
+    help_template = TOP_HELP_TEMPLATE,
+    disable_help_flag = true,
+    disable_version_flag = true,
+)]
 struct Cli {
-    /// SSH host alias to use (must resolve via ~/.ssh/config)
+    /// SSH host alias from ~/.ssh/config
     #[arg(long, global = true, default_value = "remarkable")]
     host: String,
+
+    /// Show help
+    #[arg(short = 'h', long, global = true, action = clap::ArgAction::Help)]
+    help: Option<bool>,
+
+    /// Show version
+    #[arg(short = 'V', long, action = clap::ArgAction::Version)]
+    version: Option<bool>,
 
     #[command(subcommand)]
     command: Commands,
@@ -35,7 +84,7 @@ struct Cli {
 /// and pushing one edited page back up.
 #[derive(Subcommand)]
 enum Commands {
-    /// Pull a notebook's pages down and render them to PNG/SVG.
+    /// Download a notebook and render its pages
     Pullrm {
         /// Notebook visibleName (as shown in the reMarkable UI) or its UUID.
         notebook: String,
@@ -43,11 +92,12 @@ enum Commands {
         #[arg(long)]
         output: Option<PathBuf>,
     },
-    /// Push a local .rm page file up to a notebook, safely (backup + verify).
+    /// Upload a modified page to a notebook
     Pushrm {
         /// Notebook visibleName or UUID.
         notebook: String,
         /// UUID of the page within the notebook to replace.
+        #[arg(value_name = "PAGE-ID")]
         page: String,
         /// Local .rm file to push.
         file: PathBuf,
@@ -62,7 +112,12 @@ enum Commands {
 /// Returns an error if host setup fails, or if the dispatched subcommand
 /// does.
 fn main() -> Result<()> {
-    let cli = Cli::parse();
+    // clap generates the `help` subcommand during `build()`, so its
+    // description can only be reworded after that.
+    let mut cmd = Cli::command();
+    cmd.build();
+    let cmd = cmd.mut_subcommand("help", |c| c.about("Show help for a command"));
+    let cli = Cli::from_arg_matches(&cmd.get_matches()).unwrap_or_else(|e| e.exit());
     ensure_ssh_host_configured(&cli.host)?;
 
     match cli.command {
