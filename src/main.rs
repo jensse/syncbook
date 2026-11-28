@@ -14,6 +14,7 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod mark;
 mod notes;
 mod pushpdf;
 
@@ -119,6 +120,15 @@ enum Commands {
         #[arg(long)]
         restart: bool,
     },
+    /// Put a small check mark on pages, as a read receipt (only pages that
+    /// came with the document, never pages added on the tablet)
+    Mark {
+        /// Notebook visibleName or UUID.
+        notebook: String,
+        /// Page numbers, 1-based (as on the tablet).
+        #[arg(required = true)]
+        pages: Vec<usize>,
+    },
     /// Upload a modified page to a notebook
     Pushrm {
         /// Notebook visibleName or UUID.
@@ -149,6 +159,7 @@ fn main() -> Result<()> {
 
     match cli.command {
         Commands::Pullrm { notebook, output, overlay, notes } => pullrm(&cli.host, &notebook, output, overlay || notes, notes),
+        Commands::Mark { notebook, pages } => mark::mark(&cli.host, &notebook, &pages),
         Commands::Pushpdf { file, name, restart } => pushpdf::pushpdf(&cli.host, &file, name.as_deref(), restart),
         Commands::Pushrm { notebook, page, file } => pushrm(&cli.host, &notebook, &page, &file),
     }

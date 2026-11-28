@@ -224,6 +224,20 @@ looking at it. Then look at one small note image at a time, not at the whole
 page: a handful of small images costs a fraction of one large one, and is
 easier to read.
 
+### 4. Read receipts
+
+```bash
+syncbook mark "Harmoni kanal" 1 2
+```
+
+puts a small check mark in the bottom-right corner of each page, on its own
+layer ("syncbook read"), so the writer sees on the tablet that the page has
+been read. Only pages that came with the document are marked; a page the
+writer added on the tablet is theirs and is left alone (owner's rule: "Only
+on pages you have created or are given explicit access to"). A page that has
+the mark is left as it is, and every write is backed up and hash-checked, as
+with `pushrm`. Open the document again on the tablet to see the mark.
+
 ### A real round trip
 
 This was done for real on 2026-11-28, with the files in `examples/`.
