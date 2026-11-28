@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>syncbook demo</title>
+<!-- Source of examples/demo.pdf: the two pages of the README's worked
+     example ("A real round trip"). Page 1: pick one of two jokes. Page 2: a
+     wireframe whose image is to be resized. Printed in the tablet's 3:4 shape. -->
+<style>
+  @page { size: 150mm 200mm; margin: 0; }
+  body { margin: 0; font: 11pt/1.45 "DejaVu Sans", sans-serif; color: #222; }
+  .page { height: 200mm; box-sizing: border-box; padding: 14mm 14mm; page-break-after: always; }
+  .page:last-child { page-break-after: auto; }
+  h1 { font-size: 16pt; margin: 0 0 1mm; }
+  .sub { font-size: 9pt; color: #666; margin: 0 0 10mm; }
+  .joke { border: 1.2px solid #444; border-radius: 3mm; padding: 5mm 6mm; margin: 0 0 18mm; width: 82mm; }
+  .joke b { display: block; font-size: 9pt; color: #666; letter-spacing: 0.08em; margin-bottom: 2mm; }
+  .joke .q { margin: 0 0 2mm; }
+  .joke .a { margin: 0; font-style: italic; }
+  /* wireframe */
+  .wf { border: 1.2px solid #444; border-radius: 2mm; width: 100%; height: 150mm; box-sizing: border-box; padding: 4mm; position: relative; }
+  .bar { height: 7mm; border-bottom: 1px solid #999; display: flex; align-items: center; gap: 4mm; font-size: 8.5pt; color: #555; }
+  .bar .logo { width: 16mm; height: 4.5mm; background: #ccc; border-radius: 1mm; }
+  .img { margin: 5mm 0 4mm; height: 72mm; border: 1.2px solid #444; position: relative; overflow: hidden; background: #f6f6f6; }
+  .img svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .img span { position: absolute; left: 3mm; bottom: 2mm; font-size: 8pt; color: #555; }
+  .line { height: 2.6mm; background: #d6d6d6; border-radius: 1mm; margin: 0 0 2.6mm; }
+  .btn { display: inline-block; border: 1.2px solid #444; border-radius: 1.5mm; padding: 1.5mm 5mm; font-size: 9pt; margin-top: 2mm; }
+</style>
+</head>
+<body>
+<section class="page">
+  <h1>Which joke do we use?</h1>
+  <p class="sub">Page 1 of the syncbook demo. Draw an arrow to one and write why.</p>
+  <div class="joke"><b>JOKE A</b>
+    <p class="q">Why did the tablet sit at the back of the class?</p>
+    <p class="a">It wanted to work on its handwriting in peace.</p>
+  </div>
+  <div class="joke"><b>JOKE B</b>
+    <p class="q">What did the pen say to the paper?</p>
+    <p class="a">"I've got a point, and I'm not afraid to draw it."</p>
+  </div>
+</section>
+<section class="page">
+  <h1>Front page, draft</h1>
+  <p class="sub">Page 2 of the syncbook demo. A wireframe: mark what should change.</p>
+  <div class="wf">
+    <div class="bar"><div class="logo"></div><span>Home</span><span>About</span><span>Contact</span></div>
+    <div class="img">
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none"><line x1="0" y1="0" x2="100" y2="100" stroke="#999" stroke-width="0.4"/><line x1="100" y1="0" x2="0" y2="100" stroke="#999" stroke-width="0.4"/></svg>
+      <span>Image</span>
+    </div>
+    <div class="line" style="width:70%"></div>
+    <div class="line" style="width:92%"></div>
+    <div class="line" style="width:85%"></div>
+    <div class="line" style="width:60%"></div>
+    <div class="btn">Read more</div>
+  </div>
+</section>
+</body>
+</html>

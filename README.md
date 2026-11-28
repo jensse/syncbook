@@ -224,6 +224,58 @@ looking at it. Then look at one small note image at a time, not at the whole
 page: a handful of small images costs a fraction of one large one, and is
 easier to read.
 
+### A real round trip
+
+This was done for real on 2026-11-28, with the files in `examples/`.
+
+**1. Before.** `syncbook pushpdf examples/demo.pdf --name "syncbook demo" --restart`
+put two pages on the tablet: two jokes to choose between, and a wireframe of a
+front page with a large image.
+
+![Before: two jokes, and a wireframe with a large image](examples/demo/1-before.png)
+
+**2. Notes.** On the tablet the owner wrote "We use this one" with a line into
+joke A. On page 2: "This image is too big" with an arrow to the image, and
+"make it this big (and wrap the text around)" with an arrow to a smaller frame
+drawn over it, and the text sketched around that frame.
+`syncbook pullrm "syncbook demo" --notes` gave back:
+
+![Notes: the ink in red over each page](examples/demo/2-notes.png)
+
+and this `notes.md` (images left out):
+
+```text
+## Page 1
+- Note 1: near "It wanted to work on its handwriting in"
+## Page 2
+- Note 1: near "Image"
+```
+
+**3. What the agent read.** The tool finds the notes and what they sit next to;
+reading the words and the shapes is the agent's part, from one note image
+at a time:
+
+| Page | Ink | Read as |
+|---|---|---|
+| 1 | "We use this one", line into joke A | use joke A, drop joke B |
+| 2 | "This image is too big", arrow to the image | the image is to shrink |
+| 2 | "make it this big (and wrap the text around)", arrow to a drawn frame | the image becomes the frame: about 52 % of the width and 50 % of the height, top left; text to its right, continuing below |
+
+The frame's size is measured from the note's box against the image on the
+page, not guessed. On page 2 the frame, the text and both arrows touch, so they
+come out as one note; "near" is still right ("Image").
+
+![Note 1 on page 1, as the agent sees it](examples/demo/note-p1.png)
+
+**4. After.** The agent changed the page (`examples/demo-v2.html`) and pushed
+it with the same name, so it went into the folder "syncbook demo" as
+"syncbook demo 2026-11-28 12:28". The page with the ink stayed as it was.
+
+![After: joke A only, and the image half the size with text around it](examples/demo/3-after.png)
+
+The next round would start the same way: write on the new iteration, pull,
+change, push.
+
 ### Limits
 
 - "Near" is the nearest line of page text, not what an arrow points at. A note

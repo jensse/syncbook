@@ -150,6 +150,23 @@ fn escape(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
+/// Standard base64 (RFC 4648, with padding), for embedding the page image.
+fn base64(data: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for c in data.chunks(3) {
+        let n = (u32::from(c[0]) << 16) | (u32::from(*c.get(1).unwrap_or(&0)) << 8) | u32::from(*c.get(2).unwrap_or(&0));
+        for k in 0..4 {
+            if k <= c.len() {
+                out.push(T[(n >> (18 - 6 * k) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
 /// Groups strokes into notes, in two passes. First strokes closer than
 /// [`GAP`] become words; then words closer than one line of the writing
 /// (the median word height, so it follows how big the person wrote)
@@ -416,7 +433,9 @@ pub fn page_notes(
     let (background, lines) = match pdf {
         Some((pdf, pdf_page_no)) => {
             let (png, rect, lines) = pdf_page(pdf, pdf_page_no, out_dir)?;
-            let href = png.file_name().unwrap().to_string_lossy().into_owned();
+            // Embedded as a data URL: cairosvg loads no other image without
+            // `unsafe`, and the page would silently go missing.
+            let href = format!("data:image/png;base64,{}", base64(&fs::read(&png)?));
             (Some((href, rect)), lines)
         }
         None => (None, Vec::new()),
@@ -555,6 +574,13 @@ mod tests {
         let notes = cluster(&strokes);
         assert_eq!(notes.len(), 2, "{notes:?}");
         assert_eq!(notes[0].1, 36);
+    }
+
+    #[test]
+    fn base64_matches_the_rfc_vectors() {
+        for (plain, coded) in [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v"), ("foobar", "Zm9vYmFy")] {
+            assert_eq!(base64(plain.as_bytes()), coded);
+        }
     }
 
     #[test]

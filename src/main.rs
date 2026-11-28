@@ -471,9 +471,7 @@ fn render_rm(rm_path: &Path, svg_path: &Path, png_path: &Path) -> Result<()> {
 fn pullrm(host: &str, notebook: &str, output: Option<PathBuf>, overlay: bool, crops: bool) -> Result<()> {
     let uuid = find_notebook_uuid(host, notebook)?;
     let content = fetch_content(host, &uuid)?;
-    let pages = content["cPages"]["pages"]
-        .as_array()
-        .ok_or_else(|| anyhow!("unexpected .content shape: no cPages.pages array"))?;
+    let pages = page_list(&content)?;
 
     let out_dir = output.unwrap_or_else(|| PathBuf::from(sanitize_filename(notebook)));
     fs::create_dir_all(&out_dir)?;
@@ -481,10 +479,8 @@ fn pullrm(host: &str, notebook: &str, output: Option<PathBuf>, overlay: bool, cr
     println!("Notebook '{notebook}' ({uuid}) -- {} page(s)", pages.len());
     let mut rendered: Vec<(usize, String, PathBuf, Option<usize>)> = Vec::new();
 
-    for (i, page) in pages.iter().enumerate() {
-        let page_id = page["id"]
-            .as_str()
-            .ok_or_else(|| anyhow!("page entry missing id"))?;
+    for (i, (page_id, pdf_page)) in pages.iter().enumerate() {
+        let page_id = page_id.as_str();
         let remote_rm = format!("{REMOTE_XOCHITL}/{uuid}/{page_id}.rm");
 
         // .content's page list can reference a page whose .rm file no
@@ -510,8 +506,7 @@ fn pullrm(host: &str, notebook: &str, output: Option<PathBuf>, overlay: bool, cr
         render_rm(&rm_path, &svg_path, &png_path)?;
 
         println!("  page {}: {}", i + 1, png_path.display());
-        let pdf_page = page["redir"]["value"].as_u64().map(|v| v as usize);
-        rendered.push((i, page_id.to_string(), svg_path, pdf_page));
+        rendered.push((i, page_id.to_string(), svg_path, *pdf_page));
     }
 
     if overlay && !rendered.is_empty() {
@@ -542,6 +537,36 @@ fn pullrm(host: &str, notebook: &str, output: Option<PathBuf>, overlay: bool, cr
     fs::write(&content_path, serde_json::to_string_pretty(&content)?)?;
 
     Ok(())
+}
+
+/// The pages of a notebook in order, each with the PDF page it shows (if
+/// any). The tablet writes two shapes of `.content`: `cPages.pages` with a
+/// `redir` per page (format 2), and a plain `pages` list with a parallel
+/// `redirectionPageMap` (format 1, what it writes for a document that was
+/// uploaded with a minimal `.content`, as `pushpdf` does).
+fn page_list(content: &serde_json::Value) -> Result<Vec<(String, Option<usize>)>> {
+    if let Some(pages) = content["cPages"]["pages"].as_array() {
+        return pages
+            .iter()
+            .map(|p| {
+                let id = p["id"].as_str().ok_or_else(|| anyhow!("page entry missing id"))?;
+                Ok((id.to_string(), p["redir"]["value"].as_u64().map(|v| v as usize)))
+            })
+            .collect();
+    }
+    if let Some(pages) = content["pages"].as_array() {
+        let map = content["redirectionPageMap"].as_array();
+        return pages
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                let id = p.as_str().ok_or_else(|| anyhow!("page entry is not an id"))?;
+                let redir = map.and_then(|m| m.get(i)).and_then(|v| v.as_i64()).filter(|v| *v >= 0);
+                Ok((id.to_string(), redir.map(|v| v as usize)))
+            })
+            .collect();
+    }
+    bail!("unexpected .content shape: neither cPages.pages nor pages")
 }
 
 /// Replaces every character that isn't alphanumeric, `-`, or `_` with `_`,
@@ -657,4 +682,19 @@ fn sha256_file(path: &Path) -> Result<String> {
     let mut hasher = Sha256::new();
     hasher.update(&data);
     Ok(format!("{:x}", hasher.finalize()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn reads_both_shapes_of_the_page_list() {
+        let v2 = json!({"cPages": {"pages": [{"id": "a", "redir": {"value": 0}}, {"id": "b"}]}});
+        assert_eq!(page_list(&v2).unwrap(), vec![("a".into(), Some(0)), ("b".into(), None)]);
+        let v1 = json!({"pages": ["a", "b", "c"], "redirectionPageMap": [0, -1, 1]});
+        assert_eq!(page_list(&v1).unwrap(), vec![("a".into(), Some(0)), ("b".into(), None), ("c".into(), Some(1))]);
+        assert!(page_list(&json!({"fileType": "pdf"})).is_err());
+    }
 }
