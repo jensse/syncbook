@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>syncbook sample page</title>
+<!-- Source of examples/sample-page.pdf: a page to write on, to try the
+     notes loop (README, "Working with an agent on paper"). Printed in the
+     tablet's own 3:4 shape, so nothing is scaled. -->
+<style>
+  @page { size: 150mm 200mm; margin: 0; }
+  body { font: 10.5pt/1.45 "DejaVu Serif", Georgia, serif; color: #222; margin: 14mm 16mm; }
+  h1 { font: 600 17pt "DejaVu Sans", sans-serif; margin: 0 0 1mm; }
+  .sub { font: 9pt "DejaVu Sans", sans-serif; color: #666; margin: 0 0 6mm; }
+  h2 { font: 600 11.5pt "DejaVu Sans", sans-serif; margin: 6mm 0 1.5mm; }
+  p { margin: 0 0 3mm; }
+  figure { margin: 5mm 0; text-align: center; }
+  figcaption { font: 8.5pt "DejaVu Sans", sans-serif; color: #666; margin-top: 1.5mm; }
+</style>
+</head>
+<body>
+<h1>Lorem ipsum dolor</h1>
+<p class="sub">A sample page for syncbook. Write on it, then run <code>syncbook pullrm --notes</code>.</p>
+
+<h2>Sit amet</h2>
+<p>Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.</p>
+
+<figure>
+<svg width="330" height="120" viewBox="0 0 330 120" xmlns="http://www.w3.org/2000/svg" font-family="DejaVu Sans, sans-serif" font-size="11">
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#444"/></marker></defs>
+  <g fill="#fff" stroke="#444" stroke-width="1.5">
+    <rect x="5" y="40" width="80" height="40" rx="6"/>
+    <rect x="125" y="40" width="80" height="40" rx="6"/>
+    <rect x="245" y="40" width="80" height="40" rx="6"/>
+  </g>
+  <g stroke="#444" stroke-width="1.5" marker-end="url(#a)">
+    <line x1="85" y1="60" x2="122" y2="60"/>
+    <line x1="205" y1="60" x2="242" y2="60"/>
+  </g>
+  <g fill="#222" text-anchor="middle">
+    <text x="45" y="64">Lorem</text>
+    <text x="165" y="64">Ipsum</text>
+    <text x="285" y="64">Dolor</text>
+  </g>
+</svg>
+<figcaption>Figure 1. Lorem leads to ipsum, ipsum to dolor.</figcaption>
+</figure>
+
+<h2>Consectetur</h2>
+<p>Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.</p>
+<p>Curabitur pretium tincidunt lacus. Nulla gravida orci a odio. Nullam varius, turpis et commodo pharetra, est eros bibendum elit, nec luctus magna felis sollicitudin mauris.</p>
+</body>
+</html>

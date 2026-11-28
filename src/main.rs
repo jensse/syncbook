@@ -14,6 +14,9 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod notes;
+mod pushpdf;
+
 /// Absolute path on the reMarkable device to xochitl's notebook data store.
 /// Every notebook's `<uuid>.content`/`<uuid>.metadata` files and its
 /// per-page `<uuid>/<page-uuid>.rm` files live directly under here.
@@ -44,12 +47,15 @@ OPTIONS:
 GETTING STARTED:
     syncbook pullrm --help
     syncbook pushrm --help
+    syncbook pushpdf --help
 
 DOCUMENTATION:
     https://github.com/jensse/syncbook
 
 EXAMPLES:
     syncbook pullrm \"My Notebook\"
+    syncbook pullrm \"My Sketch\" --notes
+    syncbook pushpdf sketch.pdf --name \"My Sketch\" --restart
     syncbook pushrm \"My Notebook\" <PAGE-ID> page.rm
 ";
 
@@ -80,8 +86,8 @@ struct Cli {
     command: Commands,
 }
 
-/// The two subcommands syncbook supports: pulling pages down for viewing,
-/// and pushing one edited page back up.
+/// The subcommands: pulling pages down for viewing (and reading the notes
+/// on them), pushing a PDF up as a document, and pushing one edited page back.
 #[derive(Subcommand)]
 enum Commands {
     /// Download a notebook and render its pages
@@ -91,6 +97,27 @@ enum Commands {
         /// Output directory (default: `./<notebook name>`)
         #[arg(long)]
         output: Option<PathBuf>,
+        /// Also draw each page's ink thin and red over the page it was
+        /// written on (`page-NN-overlay.png`).
+        #[arg(long)]
+        overlay: bool,
+        /// Like --overlay, plus one image per note and `notes.md`/`notes.json`
+        /// naming the page text nearest each note.
+        #[arg(long)]
+        notes: bool,
+    },
+    /// Upload a PDF as a document; a name that exists gets a new iteration
+    /// in a folder of the same name, never a replaced document
+    Pushpdf {
+        /// The PDF to upload.
+        file: PathBuf,
+        /// Name on the tablet (default: the file name without .pdf).
+        #[arg(long)]
+        name: Option<String>,
+        /// Restart xochitl afterwards so the tablet lists the document at
+        /// once (closes whatever is open on the tablet).
+        #[arg(long)]
+        restart: bool,
     },
     /// Upload a modified page to a notebook
     Pushrm {
@@ -121,7 +148,8 @@ fn main() -> Result<()> {
     ensure_ssh_host_configured(&cli.host)?;
 
     match cli.command {
-        Commands::Pullrm { notebook, output } => pullrm(&cli.host, &notebook, output),
+        Commands::Pullrm { notebook, output, overlay, notes } => pullrm(&cli.host, &notebook, output, overlay || notes, notes),
+        Commands::Pushpdf { file, name, restart } => pushpdf::pushpdf(&cli.host, &file, name.as_deref(), restart),
         Commands::Pushrm { notebook, page, file } => pushrm(&cli.host, &notebook, &page, &file),
     }
 }
@@ -148,7 +176,7 @@ fn ensure_ssh_host_configured(host: &str) -> Result<()> {
          See README.md for how to enable SSH on the reMarkable and install your key first."
     );
 
-    let hostname = prompt(&format!("reMarkable hostname or IP: "))?;
+    let hostname = prompt("reMarkable hostname or IP: ")?;
     if hostname.trim().is_empty() {
         bail!("hostname/IP is required");
     }
@@ -440,22 +468,19 @@ fn render_rm(rm_path: &Path, svg_path: &Path, png_path: &Path) -> Result<()> {
 /// # Errors
 /// Returns an error if the notebook can't be resolved, its `.content`
 /// can't be fetched or parsed, or any page's download/render fails.
-fn pullrm(host: &str, notebook: &str, output: Option<PathBuf>) -> Result<()> {
+fn pullrm(host: &str, notebook: &str, output: Option<PathBuf>, overlay: bool, crops: bool) -> Result<()> {
     let uuid = find_notebook_uuid(host, notebook)?;
     let content = fetch_content(host, &uuid)?;
-    let pages = content["cPages"]["pages"]
-        .as_array()
-        .ok_or_else(|| anyhow!("unexpected .content shape: no cPages.pages array"))?;
+    let pages = page_list(&content)?;
 
     let out_dir = output.unwrap_or_else(|| PathBuf::from(sanitize_filename(notebook)));
     fs::create_dir_all(&out_dir)?;
 
     println!("Notebook '{notebook}' ({uuid}) -- {} page(s)", pages.len());
+    let mut rendered: Vec<(usize, String, PathBuf, Option<usize>)> = Vec::new();
 
-    for (i, page) in pages.iter().enumerate() {
-        let page_id = page["id"]
-            .as_str()
-            .ok_or_else(|| anyhow!("page entry missing id"))?;
+    for (i, (page_id, pdf_page)) in pages.iter().enumerate() {
+        let page_id = page_id.as_str();
         let remote_rm = format!("{REMOTE_XOCHITL}/{uuid}/{page_id}.rm");
 
         // .content's page list can reference a page whose .rm file no
@@ -481,12 +506,67 @@ fn pullrm(host: &str, notebook: &str, output: Option<PathBuf>) -> Result<()> {
         render_rm(&rm_path, &svg_path, &png_path)?;
 
         println!("  page {}: {}", i + 1, png_path.display());
+        rendered.push((i, page_id.to_string(), svg_path, *pdf_page));
+    }
+
+    if overlay && !rendered.is_empty() {
+        let pdf = if content["fileType"] == "pdf" {
+            let local = out_dir.join("document.pdf");
+            scp_down(host, &format!("{REMOTE_XOCHITL}/{uuid}.pdf"), &local)?;
+            Some(local)
+        } else {
+            None
+        };
+        let meta: serde_json::Value =
+            serde_json::from_str(&ssh_output(host, &format!("cat {REMOTE_XOCHITL}/{uuid}.metadata"))?).unwrap_or_default();
+        let name = meta["visibleName"].as_str().unwrap_or(notebook).to_string();
+        let mut done = Vec::new();
+        for (i, page_id, svg, pdf_page) in &rendered {
+            let bg = pdf.as_deref().map(|p| (p, pdf_page.unwrap_or(*i)));
+            let p = notes::page_notes(&out_dir, *i, page_id, svg, bg, crops)?;
+            println!("  page {}: {} note(s), overlay {}", i + 1, p.notes.len(), p.overview.as_deref().unwrap_or("-"));
+            done.push(p);
+        }
+        if crops {
+            notes::write_index(&out_dir, &name, &uuid, &done)?;
+            println!("Notes: {}", out_dir.join("notes.md").display());
+        }
     }
 
     let content_path = out_dir.join("content.json");
     fs::write(&content_path, serde_json::to_string_pretty(&content)?)?;
 
     Ok(())
+}
+
+/// The pages of a notebook in order, each with the PDF page it shows (if
+/// any). The tablet writes two shapes of `.content`: `cPages.pages` with a
+/// `redir` per page (format 2), and a plain `pages` list with a parallel
+/// `redirectionPageMap` (format 1, what it writes for a document that was
+/// uploaded with a minimal `.content`, as `pushpdf` does).
+fn page_list(content: &serde_json::Value) -> Result<Vec<(String, Option<usize>)>> {
+    if let Some(pages) = content["cPages"]["pages"].as_array() {
+        return pages
+            .iter()
+            .map(|p| {
+                let id = p["id"].as_str().ok_or_else(|| anyhow!("page entry missing id"))?;
+                Ok((id.to_string(), p["redir"]["value"].as_u64().map(|v| v as usize)))
+            })
+            .collect();
+    }
+    if let Some(pages) = content["pages"].as_array() {
+        let map = content["redirectionPageMap"].as_array();
+        return pages
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                let id = p.as_str().ok_or_else(|| anyhow!("page entry is not an id"))?;
+                let redir = map.and_then(|m| m.get(i)).and_then(|v| v.as_i64()).filter(|v| *v >= 0);
+                Ok((id.to_string(), redir.map(|v| v as usize)))
+            })
+            .collect();
+    }
+    bail!("unexpected .content shape: neither cPages.pages nor pages")
 }
 
 /// Replaces every character that isn't alphanumeric, `-`, or `_` with `_`,
@@ -583,6 +663,15 @@ fn current_timestamp() -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
+/// Local date and time as `YYYY-MM-DD HH:MM`, used to name an iteration.
+fn local_stamp() -> String {
+    let out = Command::new("date")
+        .arg("+%Y-%m-%d %H:%M")
+        .output()
+        .expect("date command should always be available");
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
 /// Reads `path` fully into memory and returns its SHA-256 digest as a
 /// lowercase hex string.
 ///
@@ -593,4 +682,19 @@ fn sha256_file(path: &Path) -> Result<String> {
     let mut hasher = Sha256::new();
     hasher.update(&data);
     Ok(format!("{:x}", hasher.finalize()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn reads_both_shapes_of_the_page_list() {
+        let v2 = json!({"cPages": {"pages": [{"id": "a", "redir": {"value": 0}}, {"id": "b"}]}});
+        assert_eq!(page_list(&v2).unwrap(), vec![("a".into(), Some(0)), ("b".into(), None)]);
+        let v1 = json!({"pages": ["a", "b", "c"], "redirectionPageMap": [0, -1, 1]});
+        assert_eq!(page_list(&v1).unwrap(), vec![("a".into(), Some(0)), ("b".into(), None), ("c".into(), Some(1))]);
+        assert!(page_list(&json!({"fileType": "pdf"})).is_err());
+    }
 }
