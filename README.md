@@ -23,6 +23,8 @@ The reMarkable stores each notebook as a directory of pages in a reverse-enginee
 - [`uv`](https://astral.sh/uv) installed (`curl -LsSf https://astral.sh/uv/install.sh | sh`)
   -- used to run `rmc`/`cairosvg` without any manual `pip install` step.
 - Rust (to build `syncbook` itself): `cargo build --release`.
+- For `pullrm --overlay`/`--notes` on PDF documents: poppler's `pdftoppm` and
+  `pdftotext` (`apt install poppler-utils`, `brew install poppler`).
 
 ## Enabling SSH on the reMarkable
 
@@ -118,6 +120,20 @@ syncbook pullrm "My Notebook"
 # -> ./My_Notebook/<page-uuid>.rm, .svg, .png for each page, plus content.json
 ```
 
+Read the handwritten notes on a document, each over the page it was written on
+(see [Working with an agent on paper](#working-with-an-agent-on-paper)):
+
+```bash
+syncbook pullrm "My Sketch" --notes
+```
+
+Put a PDF on the tablet; a name that exists gets a new iteration in a folder of
+the same name, never a replaced document:
+
+```bash
+syncbook pushpdf sketch.pdf --name "My Sketch" --restart
+```
+
 Push a modified page back (backs up the current on-device state first, verifies the upload by hash afterward):
 
 ```bash
@@ -125,6 +141,99 @@ syncbook pushrm "My Notebook" <page-uuid> ./modified-page.rm
 ```
 
 **Important**: the reMarkable's own app (`xochitl`) only re-parses a page from disk when its notebook is opened -- there is no live-reload signal to send. After `pushrm` succeeds, open (or close and reopen) the notebook on the tablet to see the change. Don't restart `xochitl` itself (`systemctl restart xochitl`) to "force" a refresh -- during development of this tool that caused a spurious blank page to appear, most likely because the currently-open document's in-memory state and the file on disk briefly disagreed across the restart. Simply opening the notebook is both safer and sufficient.
+
+## Working with an agent on paper
+
+The loop: an agent (or a colleague) puts a page on the tablet, you think on it
+with the pen, and the agent reads back what you wrote, and where.
+
+```text
+ agent                      tablet                      agent
+ pushpdf draft.pdf  --->  you write on the page  --->  pullrm --notes
+     ^                                                     |
+     +------------- next iteration, same name <------------+
+```
+
+### 1. Put a page on the tablet
+
+```bash
+syncbook pushpdf examples/sample-page.pdf --name "syncbook sample" --restart
+```
+
+The first push of a name creates the document. **Every later push of the same
+name is a new iteration**: it goes into a folder with the same name, next to
+the document, as `syncbook sample 2026-11-28 12:40`. The document you wrote on
+is never replaced, the library does not fill up with near-copies, and every
+iteration is kept:
+
+```text
+My Documents
+  syncbook sample                 <- the first version, with your ink
+  syncbook sample/                <- folder: one entry per later iteration
+    syncbook sample 2026-11-28 12:40
+    syncbook sample 2026-11-29 09:15
+```
+
+`--restart` restarts the tablet's app (xochitl) so the document shows at once;
+that closes whatever is open on the tablet. Without it the document shows
+after the next restart. If two documents already carry the name, `pushpdf`
+stops and says so, rather than guess which one is meant.
+
+### 2. Write on it
+
+The sample page (`examples/sample-page.pdf`, made from `sample-page.html`):
+some lipsum and a figure to point at.
+
+![The sample page: lipsum and a three-box figure](examples/sample-page.png)
+
+What makes notes easy to read back:
+
+- **Write next to what you mean**, or draw an arrow to it. The page under your
+  ink is kept, so position is meaning.
+- **Leave space between notes.** Strokes closer than about one line of your
+  writing count as one note; a clear gap starts a new one.
+- **Zoom out and write in the margin or outside the page** as much as you like:
+  the whole canvas is read, not only the page.
+- **For exact words** (a name, a number, a term), use the keyboard text tool:
+  typed text comes back as text, with nothing to recognise.
+
+### 3. Read it back
+
+```bash
+syncbook pullrm "syncbook sample" --notes
+```
+
+Next to the usual page renders this writes:
+
+| File | What it is |
+|---|---|
+| `page-NN-overlay.png` | the whole canvas: your ink thin and red over the page it was written on |
+| `page-NN-note-MM.png` | one image per note, with the page around it |
+| `notes.md` | for people: each note's image, the page text **nearest** to it, and whether it is outside the page |
+| `notes.json` | the same for programs, plus each note's box, stroke count and any typed text |
+
+`--overlay` writes only the overview images.
+
+Why it is drawn this way: the pen stores pressure as width, which drowns
+letters written small or zoomed out, and ink without its page loses what each
+note is about. Thin red ink over the page fixes both.
+
+**For an agent reading the notes, this is also the cheap way.** Read
+`notes.md` first; the "near" line often says what a note is about without
+looking at it. Then look at one small note image at a time, not at the whole
+page: a handful of small images costs a fraction of one large one, and is
+easier to read.
+
+### Limits
+
+- "Near" is the nearest line of page text, not what an arrow points at. A note
+  outside the page with an arrow into it gets the text closest to the *note*.
+  Following arrows is the next step.
+- `rmc` warns that the current tablet firmware writes data it does not fully
+  read ("newer format than this reader supports"). Strokes have come through
+  complete so far, but a stroke type it cannot read would be missing.
+- Notes are found by distance alone. Two notes written very close together
+  come out as one; a note with wide gaps inside can come out as two.
 
 ## Backups
 
