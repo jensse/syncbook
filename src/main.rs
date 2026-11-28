@@ -522,7 +522,8 @@ fn pullrm(host: &str, notebook: &str, output: Option<PathBuf>, overlay: bool, cr
         let name = meta["visibleName"].as_str().unwrap_or(notebook).to_string();
         let mut done = Vec::new();
         for (i, page_id, svg, pdf_page) in &rendered {
-            let bg = pdf.as_deref().map(|p| (p, pdf_page.unwrap_or(*i)));
+            // A page added on the tablet has no PDF page behind it: draw it on white.
+            let bg = pdf.as_deref().zip(*pdf_page);
             let p = notes::page_notes(&out_dir, *i, page_id, svg, bg, crops)?;
             println!("  page {}: {} note(s), overlay {}", i + 1, p.notes.len(), p.overview.as_deref().unwrap_or("-"));
             done.push(p);
