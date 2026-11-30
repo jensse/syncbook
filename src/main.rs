@@ -115,6 +115,10 @@ enum Commands {
         /// Name on the tablet (default: the file name without .pdf).
         #[arg(long)]
         name: Option<String>,
+        /// Put the document in this top-level folder (created if missing),
+        /// instead of a folder named after the document.
+        #[arg(long)]
+        folder: Option<String>,
         /// Restart xochitl afterwards so the tablet lists the document at
         /// once (closes whatever is open on the tablet).
         #[arg(long)]
@@ -160,7 +164,9 @@ fn main() -> Result<()> {
     match cli.command {
         Commands::Pullrm { notebook, output, overlay, notes } => pullrm(&cli.host, &notebook, output, overlay || notes, notes),
         Commands::Mark { notebook, pages } => mark::mark(&cli.host, &notebook, &pages),
-        Commands::Pushpdf { file, name, restart } => pushpdf::pushpdf(&cli.host, &file, name.as_deref(), restart),
+        Commands::Pushpdf { file, name, folder, restart } => {
+            pushpdf::pushpdf(&cli.host, &file, name.as_deref(), folder.as_deref(), restart)
+        }
         Commands::Pushrm { notebook, page, file } => pushrm(&cli.host, &notebook, &page, &file),
     }
 }

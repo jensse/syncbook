@@ -75,6 +75,27 @@ pub fn place(library: &[Entry], name: &str, stamp: &str) -> Result<(Option<Strin
     }
 }
 
+/// Where a document goes with `--folder`: the top-level folder of that name
+/// (`None` = create it), and its visible name (with the stamp only when the
+/// folder already holds a document of that name).
+pub fn place_in_folder(library: &[Entry], folder: &str, name: &str, stamp: &str) -> Result<(Option<String>, String)> {
+    let folders: Vec<&Entry> = library.iter().filter(|e| e.folder && e.name == folder && e.parent.is_empty()).collect();
+    let id = match folders.as_slice() {
+        [] => None,
+        [f] => Some(f.uuid.clone()),
+        many => bail!(
+            "{} top-level folders are named '{folder}' ({}); rename all but one on the tablet",
+            many.len(),
+            many.iter().map(|e| &e.uuid[..8]).collect::<Vec<_>>().join(", ")
+        ),
+    };
+    let taken = id
+        .as_ref()
+        .is_some_and(|f| library.iter().any(|e| !e.folder && e.parent == *f && e.name == name));
+    let visible = if taken { format!("{name} {stamp}") } else { name.to_string() };
+    Ok((id, visible))
+}
+
 fn metadata(name: &str, parent: &str, kind: &str, now_ms: &str) -> Value {
     if kind == "CollectionType" {
         return json!({
@@ -92,7 +113,7 @@ fn metadata(name: &str, parent: &str, kind: &str, now_ms: &str) -> Value {
 
 /// Uploads `file` as a new document, per [`place`]. With `restart`, restarts
 /// xochitl so the tablet shows it at once.
-pub fn pushpdf(host: &str, file: &Path, name: Option<&str>, restart: bool) -> Result<()> {
+pub fn pushpdf(host: &str, file: &Path, name: Option<&str>, folder: Option<&str>, restart: bool) -> Result<()> {
     if file
         .extension()
         .and_then(|e| e.to_str())
@@ -111,7 +132,20 @@ pub fn pushpdf(host: &str, file: &Path, name: Option<&str>, restart: bool) -> Re
             .into_owned(),
     };
     let stamp = crate::local_stamp();
-    let (parent, visible, new_folder) = place(&list(host)?, &name, &stamp)?;
+    let library = list(host)?;
+    let (parent, visible, new_folder, folder_name) = match folder {
+        Some(f) => {
+            let (id, visible) = place_in_folder(&library, f, &name, &stamp)?;
+            match id {
+                Some(id) => (Some(id), visible, None, f.to_string()),
+                None => (None, visible, Some(String::new()), f.to_string()),
+            }
+        }
+        None => {
+            let (p, v, n) = place(&library, &name, &stamp)?;
+            (p, v, n, name.clone())
+        }
+    };
 
     // New ids and the time come from the tablet, so the push needs nothing
     // platform-specific here.
@@ -138,10 +172,10 @@ pub fn pushpdf(host: &str, file: &Path, name: Option<&str>, restart: bool) -> Re
             let meta = tmp.join("folder.metadata");
             fs::write(
                 &meta,
-                serde_json::to_string_pretty(&metadata(&name, &folder_parent, "CollectionType", &now_ms))?,
+                serde_json::to_string_pretty(&metadata(&folder_name, &folder_parent, "CollectionType", &now_ms))?,
             )?;
             up(&meta, format!("{REMOTE_XOCHITL}/{folder_id}.metadata"))?;
-            println!("Created folder '{name}' for the iterations ({folder_id})");
+            println!("Created folder '{folder_name}' ({folder_id})");
             folder_id
         }
         (None, None) => unreachable!("place() gives a parent or a folder to create"),
@@ -171,7 +205,7 @@ pub fn pushpdf(host: &str, file: &Path, name: Option<&str>, restart: bool) -> Re
     let place_text = if parent.is_empty() {
         "the top level".to_string()
     } else {
-        format!("the folder '{name}'")
+        format!("the folder '{folder_name}'")
     };
     println!("Pushed '{visible}' ({doc_id}) to {place_text}.");
     if restart {
@@ -186,6 +220,19 @@ pub fn pushpdf(host: &str, file: &Path, name: Option<&str>, restart: bool) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folder_option_finds_creates_and_stamps() {
+        let l = lib();
+        // An existing top-level folder is used; a free name keeps no stamp.
+        assert_eq!(place_in_folder(&l, "Work", "New", "S").unwrap(), (Some("dddddddd-0000".into()), "New".into()));
+        // A name already in that folder gets the stamp.
+        assert_eq!(place_in_folder(&l, "Work", "Sketch", "S").unwrap(), (Some("dddddddd-0000".into()), "Sketch S".into()));
+        // A document with the folder's name is not a folder: create one.
+        assert_eq!(place_in_folder(&l, "Plan", "X", "S").unwrap(), (None, "X".into()));
+        // A nested folder of that name is not the top-level one.
+        assert_eq!(place_in_folder(&l, "Sketch", "X", "S").unwrap(), (None, "X".into()));
+    }
 
     fn lib() -> Vec<Entry> {
         parse_library(concat!(
